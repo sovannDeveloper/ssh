@@ -65,7 +65,7 @@ ssh mydroplet
 ### 1. Create the hardening config
 
 ```
-nano /etc/ssh/sshd_config.d/99-hardening.conf
+nano /etc/ssh/sshd_config.d/00-hardening.conf
 ```
 
 Add:
@@ -83,6 +83,24 @@ sshd -t && systemctl restart ssh
 ```
 
 Then open a second terminal and confirm `ssh mydroplet` still works before closing your original session.
+
+### 3. Verify the settings are active
+
+```
+sshd -T | grep -E "passwordauthentication|permitrootlogin|kbdinteractive"
+```
+
+You should see `passwordauthentication no`, `permitrootlogin prohibit-password`, and `kbdinteractiveauthentication no`.
+
+Note: the file is named `00-` so it loads before `50-cloud-init.conf`, which often sets `PasswordAuthentication yes` on DigitalOcean Ubuntu droplets. SSH uses the first value it reads, so a `99-` file can be silently ignored.
+
+To test from your Mac that password login is really off:
+
+```
+ssh -o PubkeyAuthentication=no root@YOUR_DROPLET_IP
+```
+
+`Permission denied (publickey)` means you're locked down.
 
 ## Part C: Back up the key
 
@@ -128,6 +146,50 @@ If you also need the public key:
 cp /Volumes/SSHBackup/id_ed25519_droplet.pub ~/.ssh/
 ```
 
+## Part E: Add another computer
+
+Password login is off, so a new Mac can't use `ssh-copy-id`. Add its key from a Mac that already has access.
+
+### Option 1 (recommended): one key per Mac
+
+On the new Mac, create a key:
+
+```
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_droplet -C "macbook-droplet"
+```
+
+Show the public key and copy it:
+
+```
+cat ~/.ssh/id_ed25519_droplet.pub
+```
+
+On your original Mac, log in and append it to the droplet:
+
+```
+ssh mydroplet
+echo "PASTE_NEW_PUBLIC_KEY_HERE" >> ~/.ssh/authorized_keys
+```
+
+On the new Mac, add the same `~/.ssh/config` block from Part A, step 5, so `ssh mydroplet` works there too.
+
+If a Mac is ever lost, delete just its line from `~/.ssh/authorized_keys` on the droplet and the other Macs keep working.
+
+### Option 2: reuse the same key
+
+Open the encrypted .dmg on the new Mac and follow Part D. This is simpler, but one key now lives on two machines, so losing either one means replacing the key everywhere.
+
+### If you lose access to every Mac
+
+Log in through the DigitalOcean web console (Droplet, then Access, then Launch Droplet Console) and add a new public key to `~/.ssh/authorized_keys`.
+
+## Security notes
+
+- Knowing `root@YOUR_DROPLET_IP` isn't enough to log in. The private key never leaves your Mac.
+- Never share, paste, or commit the private key. Only the `.pub` file is safe to share.
+- Use a passphrase on the key, and turn on 2FA for your DigitalOcean account.
+- Optional extras: `ufw` to limit open ports, `fail2ban` to block repeated failed attempts, and a non-root sudo user.
+
 ## Quick reference
 
 | Task | Command |
@@ -136,4 +198,5 @@ cp /Volumes/SSHBackup/id_ed25519_droplet.pub ~/.ssh/
 | Check key exists | `ls ~/.ssh/id_ed25519_droplet*` |
 | Test SSH config on droplet | `sshd -t` |
 | Restart SSH on droplet | `systemctl restart ssh` |
+| Verify hardening is active | `sshd -T \| grep -E "passwordauthentication\|permitrootlogin"` |
 | Copy private key to clipboard | `pbcopy < ~/.ssh/id_ed25519_droplet` |
